@@ -407,7 +407,7 @@ let set = { auto: true, two: false, filter: 'color', finger: false, ocr: true, l
 try { Object.assign(set, JSON.parse(localStorage.getItem('pyeolchim') || '{}')); } catch (e) {}
 const root = document.documentElement, theme0 = root.dataset.theme, applyDark = () => { if (set.dark !== 'auto') root.dataset.theme = set.dark; else if (theme0) root.dataset.theme = theme0; else delete root.dataset.theme; }; applyDark();
 const LOCAL = !/^https?:$/.test(location.protocol); $('local').hidden = !LOCAL;
-const RES = { high: [3840, 2160, 2600], mid: [2560, 1440, 2000], low: [1920, 1080, 1500] }, HOLD = { fast: 1000, mid: 2000, slow: 3000 };
+const RES = { high: [3264, 2448, 2600], mid: [2560, 1920, 2000], low: [1920, 1440, 1500] }, HOLD = { fast: 1000, mid: 2000, slow: 3000 };
 const saveSet = () => { try { localStorage.setItem('pyeolchim', JSON.stringify(set)); } catch (e) {} };
 
 /* ---------- 저장소 (이 기기 안의 IndexedDB) ---------- */
@@ -572,17 +572,22 @@ function progress(t, r) { if (t && r === undefined) r = 0; $('prog').hidden = !t
 /* ---------- 카메라 + 자동 촬영 ---------- */
 let stream = null, loop = 0, camBook = null, shots = 0, wake = null;
 const st = { quad: null, since: 0, armed: true, moved: false, sig: null, prev: null, busy: false };
+const sizeWant = () => ({ width: { ideal: RES[set.res][0] }, height: { ideal: RES[set.res][1] }, aspectRatio: { ideal: 4 / 3 } }); // 화면에 꽉 차는 4:3
+async function keepSharp(tr) { // 화질이 낮게 떨어져 있으면 다시 높임
+  try { const n = tr.getSettings(), c = tr.getCapabilities(), top = Math.max(c.width.max, c.height.max); if (Math.max(n.width, n.height) < Math.min(1900, top)) await tr.applyConstraints(sizeWant()); } catch (e) {}
+}
 async function openCam(b) {
   if (!b && set.dir) b = await get('books', set.dir) || null; camBook = b; shots = 0;
   try {
     if (set.orient !== 'auto') try { await root.requestFullscreen(); await screen.orientation.lock(set.orient); } catch (e) {} // 되는 기기에서만 방향 고정
     if (!navigator.mediaDevices) throw new Error('no camera');
-    stream = null; stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: RES[set.res][0] }, height: { ideal: RES[set.res][1] } } });
+    stream = null; stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, ...sizeWant() } });
   } catch (e) { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); return noCam(e); } $('qr').hidden = true; qrSeen = ''; stream.wanted = set.res; guardCam();
   Object.assign(st, { quad: null, since: 0, armed: true, moved: false, sig: null, prev: null, busy: false });
   $('cam').hidden = false; $('last').innerHTML = ''; $('vid').srcObject = stream; await $('vid').play().catch(() => {});
   const tr = stream.getVideoTracks()[0]; let cap = {}; try { cap = tr.getCapabilities(); } catch (e) {} hasTorch = !!cap.torch; torchOn = false;
-  if (cap.focusMode && cap.focusMode.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  let now = {}; try { now = tr.getSettings(); } catch (e) {} if (cap.focusMode && cap.focusMode.includes('continuous') && now.focusMode !== 'continuous') await tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  await keepSharp(tr); if (!stream || stream.getVideoTracks()[0] !== tr) return;
   try { wake = await navigator.wakeLock.request('screen'); } catch (e) {} camUi(); clearTimeout(loop); tick();
 }
 function noCam(e) {
@@ -597,7 +602,7 @@ const camUi = () => {
   $('copts').innerHTML = B.map((b, i) => `<button data-i="${i}" ${b[2] === null ? '' : `aria-pressed="${b[2]}"`} ${i === 1 && !hasTorch ? 'disabled' : ''}>${ico(b[0])}<span>${b[1]}</span></button>`).join(''); $('copts').onclick = async e => { const b = e.target.closest('button'); if (!b) return; await B[b.dataset.i][3](); saveSet(); camUi(); };
   $('cdir').textContent = (camBook ? camBook.name : '새 폴더에 저장') + '  ▴'; $('fin').innerHTML = ico('dir') + '<span>책장</span>';
 };
-async function torch() { try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: !torchOn }] }); torchOn = !torchOn; } catch (e) { toast('조명을 켤 수 없어요'); } }
+async function torch() { try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: !torchOn }] }); torchOn = !torchOn; await keepSharp(stream.getVideoTracks()[0]); } catch (e) { toast('조명을 켤 수 없어요'); } }
 $('cdir').onclick = async () => { const bs = (await all('books')).sort((a, b) => b.time - a.time), use = b => { camBook = b; shots = 0; $('last').innerHTML = ''; set.dir = b ? b.id : ''; saveSet(); camUi(); }; sheet('어디에 저장할까요?', [['dirp', '새 폴더', async () => { const n = await askText('새 폴더', '', '만들기'); if (n) use(await newBook(n)); }], ...bs.map(b => ['dir', b.name, async () => use(await get('books', b.id)), b.pages.length + '쪽'])]); };
 $('fin').onclick = async () => { await closeCam(); if (book) openLib(); }; $('last').onclick = closeCam;
 $('shut').onclick = () => { if (cd) { clearInterval(cd); cd = 0; $('count').textContent = ''; return; } if (!set.timer) return snap(); let n = set.timer; $('count').textContent = n; cd = setInterval(() => { if (--n > 0) $('count').textContent = n; else { clearInterval(cd); cd = 0; $('count').textContent = ''; snap(); } }, 1000); };
@@ -615,6 +620,7 @@ async function lookQr(v) {
   } catch (e) {} qrBusy = false; qrAt = performance.now();
 }
 $('qrx').onclick = () => $('qr').hidden = true; $('qro').onclick = () => { const a = document.createElement('a'); a.href = qrSeen; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.click(); }; $('qrc').onclick = () => navigator.clipboard.writeText(qrSeen).then(() => toast('복사했어요'), () => toast('복사하지 못했어요'));
+const small4 = q => Math.abs(q.reduce((s, p, i) => { const n = q[(i + 1) % 4]; return s + p[0] * n[1] - n[0] * p[1]; }, 0)) / 2 < .3; // 종이가 화면의 30%보다 작음
 function tick() {
   if (!stream) return; const v = $('vid'), t0 = performance.now(); let used = 0;
   if (v.videoWidth && !st.busy) {
@@ -631,7 +637,7 @@ function tick() {
       if (!set.auto) say('빨간 버튼을 눌러 촬영하세요');
       else {
         if (!st.armed && st.moved && now - st.since > 350) { if (alike(signature(px, w, h, st.quad), st.sig) < .93) st.armed = true; else st.moved = false; }
-        if (!st.armed) say('찍었어요. 페이지를 넘겨 주세요'); else { k = Math.min(1, (now - st.since) / HOLD[set.hold]); say(k < .25 ? '가만히 들고 계세요' : '찍는 중이에요'); if (k >= 1) { snap(); k = 0; } }
+        if (!st.armed) say('찍었어요. 페이지를 넘겨 주세요'); else { k = Math.min(1, (now - st.since) / HOLD[set.hold]); say(small4(st.quad) ? '조금 더 가까이 대면 더 선명해요' : k < .25 ? '가만히 들고 계세요' : '찍는 중이에요'); if (k >= 1) { snap(); k = 0; } }
       }
     }
     drawOv(k); used = performance.now() - t0;
@@ -639,9 +645,10 @@ function tick() {
   if (set.qr && v.videoWidth && !qrBusy && performance.now() - qrAt > 800) lookQr(v);
   loop = setTimeout(tick, Math.max(60, used * 1.2));
 }
+function fitCam(W, H, vw, vh) { const a = Math.min(W / vw, H / vh), b = Math.max(W / vw, H / vh); return Math.min(b / a, 1.35); } // 검은 여백 없이 채우는 배율. 너무 많이 잘리지는 않게
 function drawOv(k) {
-  const c = $('ov'), r = c.getBoundingClientRect(), dp = Math.min(2, devicePixelRatio || 1); c.width = r.width * dp; c.height = r.height * dp; if (!st.quad) return; const g = c.getContext('2d'), v = $('vid'), s = Math.min(c.width / v.videoWidth, c.height / v.videoHeight), ox = (c.width - v.videoWidth * s) / 2, oy = (c.height - v.videoHeight * s) / 2, P = st.quad.map(p => [ox + p[0] * v.videoWidth * s, oy + p[1] * v.videoHeight * s]);
-  const path = () => { g.beginPath(); P.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); }; path(); g.fillStyle = '#d92f1c33'; g.fill(); g.lineWidth = 3 * dp; g.strokeStyle = '#fff'; g.stroke();
+  const c = $('ov'), r = c.getBoundingClientRect(), dp = Math.min(2, devicePixelRatio || 1); c.width = r.width * dp; c.height = r.height * dp; const v = $('vid'), z = fitCam(r.width, r.height, v.videoWidth, v.videoHeight), tf = `scale(${z.toFixed(4)})`; if (v.style.transform !== tf) v.style.transform = tf; if (!st.quad) return; const g = c.getContext('2d'), s = Math.min(c.width / v.videoWidth, c.height / v.videoHeight) * z, ox = (c.width - v.videoWidth * s) / 2, oy = (c.height - v.videoHeight * s) / 2, P = st.quad.map(p => [ox + p[0] * v.videoWidth * s, oy + p[1] * v.videoHeight * s]);
+  const path = () => { g.beginPath(); P.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); }; path(); g.lineJoin = 'round'; g.lineWidth = 5 * dp; g.strokeStyle = '#fffc'; g.stroke(); g.lineWidth = 2.5 * dp; g.strokeStyle = '#d92f1c'; g.stroke(); // 글씨가 보이도록 안쪽은 칠하지 않음
   if (k > 0) { let L = 0; P.forEach((p, i) => { const q = P[(i + 1) % 4]; L += Math.hypot(p[0] - q[0], p[1] - q[1]); }); path(); g.setLineDash([L * k, L]); g.lineWidth = 7 * dp; g.strokeStyle = '#ff4a35'; g.stroke(); g.setLineDash([]); }
   if (set.two) { const m = (a, b) => [(P[a][0] + P[b][0]) / 2, (P[a][1] + P[b][1]) / 2]; g.beginPath(); g.moveTo(...m(0, 1)); g.lineTo(...m(3, 2)); g.lineWidth = 2 * dp; g.setLineDash([8 * dp, 6 * dp]); g.strokeStyle = '#fff'; g.stroke(); g.setLineDash([]); }
 }
@@ -1015,6 +1022,7 @@ PDF 읽는 프로그램을 내려받지 못했어요. 인터넷 연결을 확인
 책 전체가 화면에 들어오게 비춰 주세요|Fit the whole book in the frame
 빨간 버튼을 눌러 촬영하세요|Press the red button to capture
 찍었어요. 페이지를 넘겨 주세요|Captured. Turn the page
+조금 더 가까이 대면 더 선명해요|Move closer for a sharper scan
 가만히 들고 계세요|Hold still
 찍는 중이에요|Capturing
 앞 장을 정리하고 있어요. 잠시만요|Processing earlier pages. One moment
