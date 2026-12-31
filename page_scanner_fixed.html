@@ -108,7 +108,7 @@ dialog input[type=text]{width:100%;min-height:46px;border:1px solid var(--line);
     </div>
     <p class="dim" id="lno" style="padding-top:16px" hidden>찾는 폴더가 없어요.</p>
     <div class="grid" id="books"></div>
-    <footer>산본skyacademy 01055524578<br>버전 5</footer>
+    <footer>산본skyacademy 01055524578<br>버전 6</footer>
   </div>
   <div class="fabs" id="lfabs">
     <button class="fab sub" id="newDir" aria-label="새 폴더"></button>
@@ -152,7 +152,7 @@ dialog input[type=text]{width:100%;min-height:46px;border:1px solid var(--line);
       <button data-f="bw">흑백</button>
       <button data-f="raw">원본색</button>
     </div>
-    <div class="row"><button id="fixx" class="go">완료</button></div>
+    <div class="row seg"><button id="fing"></button><button id="fixx" class="go">완료</button></div>
   </div></div>
 </main>
 
@@ -235,7 +235,7 @@ for (const [id, n] of [['lfind','find'],['opt','gear'],['bback','back'],['vback'
 }
 
 /* ---------- 설정 ---------- */
-let set = { auto: true, filter: 'color', sound: true, buzz: true, timer: 0, dir: '', zoom: 1.2 };
+let set = { auto: true, filter: 'color', sound: true, buzz: true, timer: 0, dir: '', zoom: 1.2, finger: true };
 try { Object.assign(set, JSON.parse(localStorage.getItem('pyeolchim_v2') || '{}')); } catch (e) {}
 if (!set.z5) { set.zoom = 1.2; set.z5 = 1; }
 const saveSet = () => { try { localStorage.setItem('pyeolchim_v2', JSON.stringify(set)); } catch (e) {} };
@@ -494,8 +494,13 @@ function findCurve(mask, w, h, quad) {
       }
       o.push(val);
     }
-    if (o.filter(x => x === null).length > N * .15) return null;
-    for (let i = 0; i <= N; i++) if (o[i] === null) { let j = 1; while (o[i - j] == null && o[i + j] == null) j++; o[i] = o[i - j] ?? o[i + j]; }
+    // 가장자리를 가린 손가락 때문에 좁고 급하게 파인 곳은 휨으로 보지 않는다
+    const sg = bottom ? -1 : 1, V = o.map(x => x === null ? 1 : x * sg), R5 = 5;
+    const lowF = V.map((_, i) => Math.min(...V.slice(Math.max(0, i - R5), i + R5 + 1))), open = V.map((_, i) => Math.max(...lowF.slice(Math.max(0, i - R5), i + R5 + 1)));
+    const cutN = V.map((x, i) => x - open[i] > .03 && [i - 3, i - 2, i - 1, i, i + 1, i + 2].some(k => k >= 0 && k < N && Math.abs(V[k + 1] - V[k]) > .025));
+    for (let i = 0; i <= N; i++) if (cutN[i] || (cutN[i - 1] || cutN[i + 1])) o[i] = null;
+    if (o.filter(x => x === null).length > N * .4) return null;
+    for (let i = 0; i <= N; i++) if (o[i] === null) { let a = i - 1, b = i; while (b <= N && o[b] === null) b++; o[i] = a < 0 ? o[b] : b > N ? o[a] : o[a] + (o[b] - o[a]) / (b - a); }
     const med = o.map((_, i) => { const t = o.slice(Math.max(0, i - 2), i + 3).sort((x, y) => x - y); return t[t.length >> 1]; });
     let sm = med;
     for (let t = 0; t < 2; t++) sm = sm.map((x, i) => (sm[Math.max(0, i - 1)] + 2 * x + sm[Math.min(N, i + 1)]) / 4);
@@ -510,7 +515,7 @@ function findCurve(mask, w, h, quad) {
 }
 
 // 원근·휨 펴기 + 부드러운 보간 + 그림자 제거
-function warpCore(src, w, h, quad, curve, filter) {
+function warpCore(src, w, h, quad, curve, filter, finger) {
   const q = quad || [[0, 0], [1, 0], [1, 1], [0, 1]];
   const dist = (a, b) => Math.hypot((q[a][0] - q[b][0]) * w, (q[a][1] - q[b][1]) * h);
   let W = Math.max(dist(0, 1), dist(3, 2)), H = Math.max(dist(0, 3), dist(1, 2));
@@ -535,8 +540,83 @@ function warpCore(src, w, h, quad, curve, filter) {
       out[o + 3] = 255;
     }
   }
+  const fg = finger ? wipe(out, W, H) : 0;
   if (filter !== 'raw') clean(out, W, H, filter);
-  return { W, H, out };
+  return { W, H, out, fg };
+}
+// 손가락 지우기: 종이 가장자리에서 들어온 살색 덩어리를 찾아 주변 종이색으로 덮는다
+function wipe(o, W, H) {
+  const s = Math.max(1, Math.max(W, H) / 260), w = Math.ceil(W / s), h = Math.ceil(H / s), n = w * h;
+  const C = new Float32Array(n * 3), lum = new Float32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const x0 = x * s | 0, y0 = y * s | 0, x1 = Math.max(x0 + 1, Math.min(W, (x + 1) * s | 0)), y1 = Math.max(y0 + 1, Math.min(H, (y + 1) * s | 0));
+    let r = 0, g = 0, b = 0, k = 0;
+    for (let Y = y0; Y < y1 && Y < H; Y += 2) for (let X = x0; X < x1 && X < W; X += 2) { const i = (Y * W + X) * 4; r += o[i]; g += o[i + 1]; b += o[i + 2]; k++; }
+    const i = y * w + x; k = k || 1; C[i * 3] = r / k; C[i * 3 + 1] = g / k; C[i * 3 + 2] = b / k; lum[i] = (r * .3 + g * .59 + b * .11) / k;
+  }
+  // 종이색: 밝은 쪽 화소의 평균
+  const st = Float32Array.from(lum).sort(), lo = st[n * .6 | 0], hi = st[n * .88 | 0], P = [0, 0, 0]; let pc = 0;
+  for (let i = 0; i < n; i++) if (lum[i] >= lo && lum[i] <= hi) { P[0] += C[i * 3]; P[1] += C[i * 3 + 1]; P[2] += C[i * 3 + 2]; pc++; }
+  for (let c = 0; c < 3; c++) P[c] = Math.max(1, P[c] / (pc || 1));
+  if (1 - Math.min(...P) / Math.max(...P) > .42 || Math.max(...P) < 70) return 0;   // 색 표지는 건드리지 않는다
+  let m = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const r = C[i * 3] / P[0], g = C[i * 3 + 1] / P[1], b = C[i * 3 + 2] / P[2], sat = 1 - Math.min(g, b) / r;
+    if (r > .2 && r >= g && g >= b - .05 * r && sat > .13 && sat < .74 && (g - b) <= .72 * (r - Math.min(g, b))) m[i] = 1;
+  }
+  const grow = (src, r, want) => {
+    let a = src;
+    for (const v of [0, 1]) {
+      const d = new Uint8Array(n).fill(1 - want), N = v ? w : h, M = v ? h : w;
+      for (let p = 0; p < N; p++) for (const dir of [1, -1]) { let last = -1e9; for (let k = 0; k < M; k++) { const q = dir > 0 ? k : M - 1 - k, i = v ? q * w + p : p * w + q; if (a[i] === want) last = k; if (k - last <= r) d[i] = want; } }
+      a = d;
+    }
+    return a;
+  };
+  m = grow(grow(m, 2, 0), 2, 1);          // 빨간 글씨·얇은 선은 버린다
+  m = grow(grow(m, 3, 1), 3, 0);          // 손톱·주름 틈은 메운다
+  const seen = new Uint8Array(n), Q = new Int32Array(n), hit = new Uint8Array(n); let found = 0;
+  for (let i0 = 0; i0 < n; i0++) {
+    if (!m[i0] || seen[i0]) continue;
+    let a = 0, b = 0, X0 = w, X1 = 0, Y0 = h, Y1 = 0, sum = 0, sq = 0; const T = [0, 0, 0, 0]; Q[b++] = i0; seen[i0] = 1;
+    while (a < b) {
+      const i = Q[a++], x = i % w, y = i / w | 0; X0 = Math.min(X0, x); X1 = Math.max(X1, x); Y0 = Math.min(Y0, y); Y1 = Math.max(Y1, y); sum += lum[i]; sq += lum[i] ** 2;
+      if (x < 2) T[0]++; if (x > w - 3) T[1]++; if (y < 2) T[2]++; if (y > h - 3) T[3]++;
+      for (const [d, ok] of [[-1, x > 0], [1, x < w - 1], [-w, y > 0], [w, y < h - 1]]) if (ok && m[i + d] && !seen[i + d]) { seen[i + d] = 1; Q[b++] = i + d; }
+    }
+    const sideN = T.indexOf(Math.max(...T)), base = T[sideN] / 2, bw = X1 - X0 + 1, bh = Y1 - Y0 + 1, deep = sideN < 2 ? bw : bh, box = b / (bw * bh);
+    const sd = Math.sqrt(Math.max(0, sq / b - (sum / b) ** 2)) / (sum / b);
+    // 손가락 조건: 가장자리에 닿고, 크기가 알맞고, 네모난 인쇄 색띠가 아닐 것
+    if (base < w * .025 || base > Math.max(w, h) * .3 || b < n * .0012 || b > n * .16 || deep < w * .025) continue;
+    if (box > .93 || sd < .025) continue;
+    for (let k = 0; k < b; k++) hit[Q[k]] = 1; found++;
+  }
+  if (!found) return 0;
+  const M = grow(hit, Math.max(3, Math.round(w * .02)), 1);
+  // 가려진 곳을 채울 종이색: 손가락을 뺀 칸들의 밝은 색을 이어 붙인다
+  const cs = 12, gw = Math.ceil(w / cs), gh = Math.ceil(h / cs), G = new Float32Array(gw * gh * 3), K = new Uint8Array(gw * gh);
+  for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
+    const v = []; for (let y = gy * cs; y < Math.min(h, gy * cs + cs); y++) for (let x = gx * cs; x < Math.min(w, gx * cs + cs); x++) if (!M[y * w + x]) v.push(y * w + x);
+    if (v.length < 30) continue;
+    v.sort((a, b) => lum[b] - lum[a]); const t = v.slice(v.length * .05 | 0, Math.max(3, v.length * .35 | 0)), p = gy * gw + gx;
+    let c = [0, 0, 0]; for (const i of t) for (let q = 0; q < 3; q++) c[q] += C[i * 3 + q] / t.length;
+    if (c[0] * .3 + c[1] * .59 + c[2] * .11 < lo * .5) continue;   // 그림 위의 어두운 칸은 제외
+    G.set(c, p * 3); K[p] = 1;
+  }
+  const fill = (X, Y) => { let t = 0, r = 0, g = 0, b = 0; for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) { const p = gy * gw + gx; if (!K[p]) continue; const d = ((gx + .5) * cs - X) ** 2 + ((gy + .5) * cs - Y) ** 2 + 20, z = 1 / (d * d); t += z; r += z * G[p * 3]; g += z * G[p * 3 + 1]; b += z * G[p * 3 + 2]; } return t ? [r / t, g / t, b / t] : P; };
+  const FC = new Float32Array(n * 3), soft = new Float32Array(n), N2 = grow(M, 2, 1);
+  for (let i = 0; i < n; i++) if (N2[i]) { FC.set(fill(i % w + .5, (i / w | 0) + .5), i * 3); let t = 0, k = 0; const x = i % w, y = i / w | 0; for (let j = -1; j <= 1; j++) for (let q = -1; q <= 1; q++) { const X = Math.min(w - 1, Math.max(0, x + q)), Y = Math.min(h - 1, Math.max(0, y + j)); t += M[Y * w + X]; k++; } soft[i] = t / k; }
+  for (let y = 0; y < H; y++) {
+    const fy = Math.min(h - 1, Math.max(0, (y + .5) / s - .5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0;
+    for (let x = 0; x < W; x++) {
+      const fx = Math.min(w - 1, Math.max(0, (x + .5) / s - .5)), x0 = fx | 0, x1 = Math.min(w - 1, x0 + 1), tx = fx - x0;
+      const a = y0 * w + x0, b = y0 * w + x1, c = y1 * w + x0, d = y1 * w + x1, A = (1 - tx) * (1 - ty), B = tx * (1 - ty), D = (1 - tx) * ty, E = tx * ty;
+      const k = soft[a] * A + soft[b] * B + soft[c] * D + soft[d] * E; if (k < .01) continue;
+      const z = (N2[a] ? A : 0) + (N2[b] ? B : 0) + (N2[c] ? D : 0) + (N2[d] ? E : 0), i = (y * W + x) * 4;
+      for (let q = 0; q < 3; q++) o[i + q] = o[i + q] * (1 - k) + k * (FC[a * 3 + q] * A + FC[b * 3 + q] * B + FC[c * 3 + q] * D + FC[d * 3 + q] * E) / z;
+    }
+  }
+  return found;
 }
 function clean(o, W, H, filter) {
   // 칸마다 종이 바탕색을 재서 나눠 주면 그림자와 얼룩진 조명이 사라진다
@@ -592,19 +672,19 @@ function clean(o, W, H, filter) {
 let wk = null, wkId = 0; const wkWait = new Map();
 const wkFail = () => { wk = false; for (const j of wkWait.values()) j.retry(); wkWait.clear(); };
 try {
-  const code = [homo, warpCore, clean].map(String).join('\n') + '\nonmessage=e=>{const m=e.data;try{const r=warpCore(m.d,m.w,m.h,m.q,m.c,m.f);postMessage({id:m.id,W:r.W,H:r.H,out:r.out},[r.out.buffer])}catch(x){postMessage({id:m.id,err:String(x)})}}';
+  const code = [homo, warpCore, wipe, clean].map(String).join('\n') + '\nonmessage=e=>{const m=e.data;try{const r=warpCore(m.d,m.w,m.h,m.q,m.c,m.f,m.g);postMessage({id:m.id,W:r.W,H:r.H,fg:r.fg,out:r.out},[r.out.buffer])}catch(x){postMessage({id:m.id,err:String(x)})}}';
   wk = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
   wk.onmessage = e => { const j = wkWait.get(e.data.id); if (!j) return; wkWait.delete(e.data.id); e.data.err ? j.no(new Error(e.data.err)) : j.ok(e.data); };
   wk.onerror = wkFail;
 } catch (e) { wk = false; }
-async function warpAndFilter(srcCanvas, quad, filter, rot, curve) {
+async function warpAndFilter(srcCanvas, quad, filter, rot, curve, finger) {
   const w = srcCanvas.width, h = srcCanvas.height, ctx = srcCanvas.getContext('2d', { willReadFrequently: true });
   const r = await new Promise((ok, no) => {
-    const local = () => { try { ok(warpCore(ctx.getImageData(0, 0, w, h).data, w, h, quad, curve, filter)); } catch (e) { no(e); } };
+    const local = () => { try { ok(warpCore(ctx.getImageData(0, 0, w, h).data, w, h, quad, curve, filter, finger)); } catch (e) { no(e); } };
     if (!wk) return local();
     const d = ctx.getImageData(0, 0, w, h).data, id = ++wkId;
     wkWait.set(id, { ok, no, retry: local });
-    wk.postMessage({ id, d, w, h, q: quad, c: curve || null, f: filter }, [d.buffer]);
+    wk.postMessage({ id, d, w, h, q: quad, c: curve || null, f: filter, g: !!finger }, [d.buffer]);
   });
   const { W, H } = r;
   let outC = mk(W, H);
@@ -615,6 +695,7 @@ async function warpAndFilter(srcCanvas, quad, filter, rot, curve) {
     rg.translate(rc.width / 2, rc.height / 2); rg.rotate(rot * Math.PI / 2); rg.drawImage(outC, -W / 2, -H / 2);
     outC = rc;
   }
+  outC.fg = r.fg;
   return outC;
 }
 // 찍은 사진 한 장을 크게 다시 살펴 모서리와 휨을 정확히 잡는다
@@ -793,6 +874,7 @@ $('opt').onclick = () => sheet('설정', [
     saveSet();
     toast(`기본 보정: ${set.filter}`);
   }],
+  ['fix', `손가락 지우기: ${set.finger ? '켬' : '끔'}`, () => { set.finger = !set.finger; saveSet(); toast(`손가락 지우기를 ${set.finger ? '켰어요' : '껐어요'}`); }, '새로 찍는 페이지에 적용됩니다'],
   ['time', `타이머: ${set.timer ? set.timer + '초' : '끔'}`, () => {
     const T = [0, 3, 5];
     set.timer = T[(T.indexOf(set.timer) + 1) % T.length];
@@ -808,12 +890,12 @@ $('add').onclick = () => openCam(book);
 async function addShot(b, srcCanvas, quad, curve) {
   const rawId = uid();
   await put('raws', { id: rawId, blob: await toJpg(srcCanvas, 0.92) });
-  const outC = await warpAndFilter(srcCanvas, quad, set.filter, 0, curve);
+  const outC = await warpAndFilter(srcCanvas, quad, set.filter, 0, curve, set.finger);
   const s = 320 / outC.width;
   const thC = mk(320, Math.round(outC.height * s));
   thC.getContext('2d').imageSmoothingQuality = 'high'; thC.getContext('2d').drawImage(outC, 0, 0, thC.width, thC.height);
   const p = {
-    id: uid(), raw: rawId, quad, curve: curve || null, filter: set.filter, rot: 0,
+    id: uid(), raw: rawId, quad, curve: curve || null, finger: set.finger, filter: set.filter, rot: 0,
     w: outC.width, h: outC.height,
     out: await toJpg(outC, 0.88),
     thumb: await toJpg(thC, 0.78)
@@ -822,7 +904,7 @@ async function addShot(b, srcCanvas, quad, curve) {
   b.pages.push(p.id);
   b.time = Date.now();
   await put('books', b);
-  return p;
+  return Object.assign({ fg: outC.fg }, p);
 }
 
 const importFiles = async files => {
@@ -866,6 +948,8 @@ function drawPage() {
   $('prev').disabled = i < 1;
   $('next').disabled = i >= book.pages.length - 1;
   document.querySelectorAll('#filters button').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === page.filter));
+  $('fing').textContent = `손가락 지우기 ${page.finger ? '켬' : '끔'}`;
+  $('fing').setAttribute('aria-pressed', !!page.finger);
   dock('vdock', [
     ['crop', '자르기', openCrop],
     ['fix', '색 보정', () => $('fix').hidden = false],
@@ -889,7 +973,7 @@ async function reRender(patch) {
     if (!raw) throw new Error('원본 이미지가 없습니다');
     Object.assign(page, patch);
     const srcC = await loadPic(raw.blob);
-    const outC = await warpAndFilter(srcC, page.quad, page.filter, page.rot, page.curve);
+    const outC = await warpAndFilter(srcC, page.quad, page.filter, page.rot, page.curve, page.finger);
     const s = 320 / outC.width;
     const thC = mk(320, Math.round(outC.height * s));
     thC.getContext('2d').imageSmoothingQuality = 'high'; thC.getContext('2d').drawImage(outC, 0, 0, thC.width, thC.height);
@@ -902,6 +986,7 @@ async function reRender(patch) {
   drawPage();
 }
 $('filters').onclick = e => { const f = e.target.dataset.f; if (f) reRender({ filter: f }); };
+$('fing').onclick = () => reRender({ finger: !page.finger });
 $('fixx').onclick = () => $('fix').hidden = true;
 $('vback').onclick = () => { $('fix').hidden = true; openBook(book); };
 $('prev').onclick = () => { const i = book.pages.indexOf(page.id); if (i > 0) openPage(book.pages[i - 1]); };
@@ -1254,7 +1339,7 @@ async function snap() {
       $('last').innerHTML = `<img alt=""><span class="tag">${shots}</span>`;
       $('last').firstChild.onload = () => URL.revokeObjectURL(imgU);
       $('last').firstChild.src = imgU;
-      toast(`촬영 완료 (${shots}장)`, 1200);
+      toast(`촬영 완료 (${shots}장)${p.fg ? ' · 손가락 지움' : ''}`, 1400);
     }).catch(e => toast('촬영 저장 실패: ' + e.message, 3000));
   } catch (e) { toast('촬영 실패: ' + e.message, 3000); }
   finally { st.busy = false; }
