@@ -56,13 +56,13 @@ dialog input[type=text]{width:100%;min-height:46px;border:1px solid var(--line);
 /* Camera */
 #cam{position:fixed;inset:0;background:#000;display:flex;flex-direction:column;z-index:20;color:#fff}
 #stage{flex:1;position:relative;overflow:hidden;background:#0c0a09;display:flex;align-items:center;justify-content:center}
-#vid,#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#vid{object-fit:cover;will-change:transform}#stage{touch-action:none}
+#vid,#ov{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#vid{object-fit:contain;will-change:transform}#stage{touch-action:none}
 #zoom{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:4px;background:#0009;border-radius:26px;padding:4px;z-index:2}#zoom button{min-width:44px;padding:0 8px;border-radius:22px;background:none;color:#fff;font-size:14px}#zoom [aria-pressed=true]{background:#fff;color:#1d1613}
 #hint{position:absolute;left:50%;top:16px;transform:translateX(-50%);background:#000b;color:#fff;border-radius:22px;padding:7px 16px;font-weight:600;font-size:14px;width:max-content;max-width:92%;text-align:center;z-index:2;backdrop-filter:blur(4px)}
 #count{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font-size:110px;font-weight:700;text-shadow:0 2px 16px #000;pointer-events:none;z-index:3}
 #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:4}#flash.on{animation:fl .25s ease-out}@keyframes fl{from{opacity:.85}to{opacity:0}}
 #cpanel{background:var(--bg);color:var(--ink);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
-#copts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px 4px 0}
+#copts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:8px 4px 0}
 #copts button{background:none;padding:4px 0;font-size:12px;display:grid;justify-items:center;gap:2px;line-height:1.25}
 #copts svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #copts [aria-pressed=true]{color:var(--redink)}
@@ -108,7 +108,7 @@ dialog input[type=text]{width:100%;min-height:46px;border:1px solid var(--line);
     </div>
     <p class="dim" id="lno" style="padding-top:16px" hidden>찾는 폴더가 없어요.</p>
     <div class="grid" id="books"></div>
-    <footer>산본skyacademy 01055524578<br>버전 6</footer>
+    <footer>산본skyacademy 01055524578<br>버전 7</footer>
   </div>
   <div class="fabs" id="lfabs">
     <button class="fab sub" id="newDir" aria-label="새 폴더"></button>
@@ -222,6 +222,7 @@ const IC = {
   pen:'<path d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4"/>',
   bolt:'<path d="M13 2L5 14h6l-1 8 8-12h-6z"/>',
   time:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
+  duo:'<path d="M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v14"/>',
   auto:'<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3.4" fill="currentColor"/>',
   crop:'<path d="M7 2v15h15M2 7h15v15"/>',
   fix:'<path d="M4 20L15 9M13 7l4 4M18 3v4M16 5h4M7 4v3M5.5 5.5h3"/>',
@@ -235,7 +236,7 @@ for (const [id, n] of [['lfind','find'],['opt','gear'],['bback','back'],['vback'
 }
 
 /* ---------- 설정 ---------- */
-let set = { auto: true, filter: 'color', sound: true, buzz: true, timer: 0, dir: '', zoom: 1.2, finger: true };
+let set = { auto: true, filter: 'color', sound: true, buzz: true, timer: 0, dir: '', zoom: 1.2, finger: true, spread: 'auto' };
 try { Object.assign(set, JSON.parse(localStorage.getItem('pyeolchim_v2') || '{}')); } catch (e) {}
 if (!set.z5) { set.zoom = 1.2; set.z5 = 1; }
 const saveSet = () => { try { localStorage.setItem('pyeolchim_v2', JSON.stringify(set)); } catch (e) {} };
@@ -282,25 +283,26 @@ function homo(q) {
 
 // 종이·책 찾기: 밝기, 색, 테두리 선 세 가지로 후보를 뽑고 가장 그럴듯한 사각형을 고른다
 function segment(px, w, h) {
-  const n = w * h, F = new Float32Array(n * 3), L = new Uint8Array(n);
+  const n = w * h, F = new Float32Array(n * 3), F2 = new Float32Array(n * 3), L = new Uint8Array(n);
   for (let i = 0, k = 0; i < n; i++, k += 4) {
     const r = px[k], g = px[k + 1], b = px[k + 2], y = r * .3 + g * .59 + b * .11;
     L[i] = y; F[i * 3] = y * .6; F[i * 3 + 1] = (r - y) * .9; F[i * 3 + 2] = (b - y) * .9;
+    F2[i * 3] = y * .16; F2[i * 3 + 1] = (r - y) / (y + 25) * 130; F2[i * 3 + 2] = (b - y) / (y + 25) * 130;   // 그림자가 져도 색은 같게
   }
   const pct = (a, f) => { a.sort((x, y) => x - y); return a[Math.min(a.length - 1, a.length * f | 0)]; };
-  const mid = [], rim = [], im = [], ir = [], st = Math.max(1, Math.round(Math.max(w, h) / 90)), e = Math.max(2, Math.min(w, h) * .05 | 0);
+  const mid = [], rim = [], im = [], ir = [], it = [], st = Math.max(1, Math.round(Math.max(w, h) / 90)), e = Math.max(2, Math.min(w, h) * .05 | 0);
   for (let y = 0; y < h; y += st) for (let x = 0; x < w; x += st) {
     const i = y * w + x;
     if (x > w * .3 && x < w * .7 && y > h * .3 && y < h * .7) { mid.push(L[i]); im.push(i); }
-    if (x < e || y < e || x >= w - e || y >= h - e) { rim.push(L[i]); ir.push(i); }
+    if (x < e || y < e || x >= w - e || y >= h - e) { rim.push(L[i]); ir.push(i); if (y < e || y >= h - e) it.push(i); }
   }
   const paper = pct(mid, .7), bg = pct(rim.slice(), .15), rimMid = pct(rim, .5);
   let ed = 0, ec = 0;
   for (let y = h * .15 | 0; y < h * .85; y += 2) for (let x = w * .15 | 0; x < w * .85; x++) { if (Math.abs(L[y * w + x] - L[y * w + x + 1]) > 14) ed++; ec++; }
   const full = paper > 95 && rimMid > paper * .68 && ed / ec > .03;
   // 색 무리 나누기
-  const kmeans = (ids, k) => {
-    ids.sort((a, b) => F[a * 3] + F[a * 3 + 1] * 2 - F[b * 3] - F[b * 3 + 1] * 2);
+  const kmeans = (F, ids, k) => {
+    ids = ids.slice().sort((a, b) => F[a * 3] + F[a * 3 + 1] * 2 - F[b * 3] - F[b * 3 + 1] * 2);
     let C = []; for (let i = 0; i < k; i++) { const p = ids[(i + .5) / k * ids.length | 0] * 3; C.push([F[p], F[p + 1], F[p + 2], 0]); }
     for (let t = 0; t < 7; t++) {
       const S = C.map(() => [0, 0, 0, 0]);
@@ -309,12 +311,13 @@ function segment(px, w, h) {
     }
     return C.filter(c => c[3] > .03);
   };
-  const B = kmeans(ir, 6), P = kmeans(im, 4).filter(c => c[3] > .12 && Math.min(...B.map(b => Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]))) > 11);
   const raw = [];
-  if (P.length) {
+  for (const [F1, rimIds, gapMin] of [[F, ir, 11], [F2, ir, 7], [F2, it, 7]]) {
+    const B = kmeans(F1, rimIds, 6), P = kmeans(F1, im, 4).filter(c => c[3] > .12 && Math.min(...B.map(b => Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]))) > gapMin);
+    if (!P.length) continue;
     const m = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
-      const a = F[i * 3], b = F[i * 3 + 1], c = F[i * 3 + 2]; let p = 1e9, q = 1e9;
+      const a = F1[i * 3], b = F1[i * 3 + 1], c = F1[i * 3 + 2]; let p = 1e9, q = 1e9;
       for (const s of P) p = Math.min(p, (a - s[0]) ** 2 + (b - s[1]) ** 2 + (c - s[2]) ** 2);
       for (const s of B) q = Math.min(q, (a - s[0]) ** 2 + (b - s[1]) ** 2 + (c - s[2]) ** 2);
       m[i] = p < q ? 1 : 0;
@@ -336,6 +339,7 @@ function segment(px, w, h) {
   };
   const cands = [];
   for (let m of raw) {
+    const m0 = m;
     m = pass(pass(pass(pass(m, 0, 1), 1, 1), 0, 0), 1, 0);
     m = pass(pass(pass(pass(m, 0, 0), 1, 0), 0, 1), 1, 1);
     const flood = (seed, val) => {
@@ -365,9 +369,34 @@ function segment(px, w, h) {
       if (s > best[2]) { best[2] = s; q[2] = [x + 1, y + 1]; }
       if (d < best[3]) { best[3] = d; q[3] = [x, y + 1]; }
     }
-    cands.push({ q, mask: M, cnt });
+    // 글자 뭉치처럼 속이 듬성듬성한 덩어리는 책이 아니다
+    let solid = 0; for (let i = 0; i < n; i++) if (M[i] && m0[i]) solid++;
+    if (solid < cnt * .45) continue;
+    // 빛 반사나 옆 물건이 붙어 튀어나온 경우: 변마다 다수가 놓인 직선으로 다시 맞추고 바깥은 잘라 낸다
+    const fit = (len, get, tol) => {
+      const p = []; for (let a = 0; a < len; a += Math.max(1, len / 48)) { const v = get(a | 0); if (v !== null) p.push([a | 0, v]); }
+      if (p.length < 12) return null;
+      let bn = 0, b = null;
+      for (let i = 0; i < p.length; i += 2) for (let j = i + (p.length >> 2); j < p.length; j += 2) {
+        const k = (p[j][1] - p[i][1]) / (p[j][0] - p[i][0]); if (Math.abs(k) > .55) continue;
+        const o = p[i][1] - k * p[i][0]; let c = 0; for (const t of p) { const e = Math.abs(t[1] - o - k * t[0]); if (e < tol) c += 1 - .5 * e / tol; }
+        if (c > bn) { bn = c; b = [k, o]; }
+      }
+      return b && bn > p.length * .4 ? b : null;
+    };
+    const tv = h * .018, th = w * .018;
+    const colT = x => { for (let y = 0; y < h; y++) if (M[y * w + x]) return y; return null; }, colB = x => { for (let y = h - 1; y >= 0; y--) if (M[y * w + x]) return y + 1; return null; };
+    const rowL = y => { for (let x = 0; x < w; x++) if (M[y * w + x]) return x; return null; }, rowR = y => { for (let x = w - 1; x >= 0; x--) if (M[y * w + x]) return x + 1; return null; };
+    const t = fit(w, colT, tv), bt = fit(w, colB, tv), l = fit(h, rowL, th), rt = fit(h, rowR, th);
+    if (t && bt && l && rt) {
+      const X = (H, V) => { const y = (H[0] * V[1] + H[1]) / (1 - H[0] * V[0]); return [V[0] * y + V[1], y]; };
+      const q2 = [X(t, l), X(t, rt), X(bt, rt), X(bt, l)].map(p => [Math.min(w, Math.max(0, p[0])), Math.min(h, Math.max(0, p[1]))]);
+      const M2 = new Uint8Array(n), mv = h * .07, mh = w * .012; let c2 = 0;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (M[i] && y > t[0] * x + t[1] - mv && y < bt[0] * x + bt[1] + mv && x > l[0] * y + l[1] - mh && x < rt[0] * y + rt[1] + mh) { M2[i] = y < t[0] * x + t[1] - mv + 2 || y > bt[0] * x + bt[1] + mv - 2 ? 2 : 1; c2++; } }   // 2 = 잘려 나간 자리
+      cands.push({ q: q2, mask: M2, cnt: c2, fit: 1 });
+    } else cands.push({ q, mask: M, cnt });
   }
-  return { L, F, full, cands };
+  return { L, F, F2, B2: kmeans(F2, it, 6), full, cands };
 }
 function quadOk(q, w, h) {
   let ar = 0, sg = 0;
@@ -439,7 +468,7 @@ function detectPage(px, w, h) {
     }
     return hit / 24;
   };
-  let best = null, bs = .94;
+  let best = null; const all2 = [];
   const judge = (q, sup, extra) => {
     const ar = quadOk(q, w, h); if (!ar) return;
     const cx = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4 / w - .5, cy = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4 / h - .5, off = Math.hypot(cx, cy);
@@ -447,7 +476,10 @@ function detectPage(px, w, h) {
     const mean = (sup[0] + sup[1] + sup[2] + sup[3]) / 4, mn = Math.min(...sup);
     if (mean < .55 || mn < .3) return;
     const s = .6 * mean + .4 * mn + .5 * Math.sqrt(Math.min(.5, ar / n)) - .35 * off + extra;
-    if (s > bs) { bs = s; best = q; res.kind = extra ? 'mask' : 'line'; }
+    // 화면 끝에 걸린 변은 경계가 안 보이는 게 당연하므로 바깥 테두리 비교 때는 덜 깎는다
+    let rim = 0; const s4 = sup.map((v, i) => { const a = q[i], b = q[(i + 1) % 4], on = (a[0] < 3 && b[0] < 3) || (a[1] < 3 && b[1] < 3) || (a[0] > w - 4 && b[0] > w - 4) || (a[1] > h - 4 && b[1] > h - 4); if (on) rim++; return on ? Math.max(v, .8) : v; });
+    const s2 = .6 * (s4[0] + s4[1] + s4[2] + s4[3]) / 4 + .4 * Math.min(...s4) + .5 * Math.sqrt(Math.min(.5, ar / n)) - .35 * off;
+    if (s > .94 || (extra && s2 > 1 && rim < 3)) all2.push({ s, s2, rim, q, ar, kind: extra ? 'mask' : 'line' });
   };
   const [V, Z] = lines, X = V.map(v => Z.map(z => cross(v, z)));
   const vs = (i, a, b) => { const k = i * 4096 + a * 64 + b; let s = memo.get(k); if (s === undefined) memo.set(k, s = side(X[i][a], X[i][b], 1)); return s; };
@@ -467,17 +499,53 @@ function detectPage(px, w, h) {
     if (f < .78 || f > 1.22) continue;
     // 휜 책은 변이 곧지 않으므로 넉넉히 보고, 덩어리가 꽉 찬 사각형일수록 가산점
     const k = Math.max(3, Math.round(Math.max(w, h) * .05)), q = c.q;
-    judge(q, [side(q[0], q[1], k), side(q[1], q[2], 2), side(q[2], q[3], k), side(q[3], q[0], 2)], .16 - Math.abs(1 - f) * .5 + .001);
+    judge(q, [side(q[0], q[1], k), side(q[1], q[2], 3), side(q[2], q[3], k), side(q[3], q[0], 3)], .16 - Math.abs(1 - f) * .5 - (c.fit ? .02 : 0) + .001);
+  }
+  if (all2.length) {
+    all2.sort((a, b) => b.s - a.s);
+    let c = all2[0];
+    // 넓힌 띠가 책상 색이면 책이 아니라 책상 끝을 잡은 것이다
+    const ring = (a, b) => { let k = 0, bgN = 0; for (let y = 1; y < h; y += 3) for (let x = 1; x < w; x += 3) { const p = [x, y]; if (!inside(p, b, 0) || inside(p, a, w * .015)) continue; k++; const i = (y * w + x) * 3; if (sg.B2.some(c => Math.hypot(sg.F2[i] - c[0], sg.F2[i + 1] - c[1], sg.F2[i + 2] - c[2]) < 9)) bgN++; } return k ? bgN / k : 1; };
+    const inside = (p, q, tol = w * .02) => q.every((a, i) => { const b = q[(i + 1) % 4], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / l > -tol; });
+    for (const d of all2) if (d.rim < 3 && d.s2 > all2[0].s2 - .13 && d.ar > c.ar * 1.08 && d.ar < all2[0].ar * 2 && c.q.every(p => inside(p, d.q)) && ring(c.q, d.q) < .3) c = d;
+    best = c.q; res.kind = c.kind;
   }
   if (best && res.kind === 'line' && res.full) { const a = quadOk(best, w, h); if (a < n * .2) best = null; }
-  if (best) res.quad = best.map(p => [Math.min(1, Math.max(0, p[0] / w)), Math.min(1, Math.max(0, p[1] / h))]);
+  if (best) { res.quad = best.map(p => [Math.min(1, Math.max(0, p[0] / w)), Math.min(1, Math.max(0, p[1] / h))]); res.gut = findGutter(sg.L, w, h, res.quad); }
   return res;
+}
+// 펼친 책의 가운데 접힌 선 찾기. [위쪽 위치, 아래쪽 위치] (0~1), 없으면 null
+function findGutter(L, w, h, quad, force) {
+  const d = (a, b) => Math.hypot((quad[a][0] - quad[b][0]) * w, (quad[a][1] - quad[b][1]) * h);
+  const both = Math.max(quad[0][0], quad[3][0]) < .02 && Math.min(quad[1][0], quad[2][0]) > .98;   // 좌우가 잘린 펼친 책
+  if (!force && (d(0, 1) + d(3, 2)) / (d(0, 3) + d(1, 2)) < (both ? .92 : 1.08)) return null;
+  const map = homo(quad), U = 81, V = 44, E = new Float32Array(U * V), D = new Uint8Array(U * V), g = (u, v) => { const p = map(u, v); return L[Math.min(h - 1, Math.max(0, p[1] * h | 0)) * w + Math.min(w - 1, Math.max(0, p[0] * w | 0))]; };
+  for (let j = 0; j < V; j++) for (let i = 0; i < U; i++) {
+    const u = .34 + .32 * i / (U - 1), v = .03 + .94 * j / (V - 1);
+    const a = (g(u - .012, v) + g(u - .02, v)) / 2, b = (g(u + .012, v) + g(u + .02, v)) / 2, c = g(u, v), deep = Math.min(g(u - .06, v), g(u + .06, v)) - Math.max(a, b, c);
+    // 접힌 곳은 양옆 밝기가 다르거나(그늘) 넓게 어둡다. 단 나눔선처럼 가는 줄은 세지 않는다
+    E[j * U + i] = Math.min(14, Math.max(Math.abs(a - b), deep * 1.5)) + Math.min(8, Math.max(0, deep) * .12); if (deep > 5) D[j * U + i] = 1;
+  }
+  let top = -1, at = null; const all = [];
+  for (let a = 0; a < U; a += 1) for (let b = Math.max(0, a - 16); b <= Math.min(U - 1, a + 16); b += 2) {
+    let s = 0, k = 0; for (let j = 0; j < V; j++) { const e = E[j * U + Math.round(a + (b - a) * j / (V - 1))]; s += e; if (e > 3) k++; }
+    s = s / V * (k / V); all.push(s);
+    s *= 1 - .5 * Math.abs((a + b) / 2 / (U - 1) - .5) - .006 * Math.abs(a - b);
+    if (s > top) { top = s; at = [a, b]; }
+  }
+  all.sort((a, b) => a - b);
+  if (!force && (top < 2.2 || top < 1.9 * all[all.length >> 1])) {
+    let dk = 0; for (let j = 0; j < V; j++) dk += D[j * U + Math.round(at[0] + (at[1] - at[0]) * j / (V - 1))];
+    if (dk < V * .7) return null;
+  }
+  if (force && top < 2.2) return [.5, .5];
+  return at.map(i => .34 + .32 * i / (U - 1));
 }
 
 // 책장이 휜 정도: 위·아래 가장자리가 직선에서 얼마나 벗어났는지 잰다
 function findCurve(mask, w, h, quad) {
   const map = homo(quad), N = 32, R = .16, S = 120;
-  const on = (u, v) => { const p = map(u, v), x = p[0] * w | 0, y = p[1] * h | 0; return x < 0 || y < 0 || x >= w || y >= h ? -1 : mask[y * w + x]; };
+  const on = (u, v) => { const p = map(u, v), x = p[0] * w | 0, y = p[1] * h | 0; return x < 0 || y < 0 || x >= w || y >= h ? -1 : mask[y * w + x] ? 1 : 0; }, cutAt = (u, v) => { const p = map(u, v), x = p[0] * w | 0, y = p[1] * h | 0; return mask[y * w + x] === 2; };
   const edge = bottom => {
     const o = [];
     for (let i = 0; i <= N; i++) {
@@ -488,7 +556,7 @@ function findCurve(mask, w, h, quad) {
           const e = bottom ? 1 - d - .02 : d + .02;
           if (on(u, e) !== 1) continue;
           const out = bottom ? v + .012 : v - .012;
-          val = on(u, out) === -1 ? null : (bottom ? -d : d);
+          val = on(u, out) === -1 || cutAt(u, v) ? null : (bottom ? -d : d);
           break;
         }
       }
@@ -497,9 +565,15 @@ function findCurve(mask, w, h, quad) {
     // 가장자리를 가린 손가락 때문에 좁고 급하게 파인 곳은 휨으로 보지 않는다
     const sg = bottom ? -1 : 1, V = o.map(x => x === null ? 1 : x * sg), R5 = 5;
     const lowF = V.map((_, i) => Math.min(...V.slice(Math.max(0, i - R5), i + R5 + 1))), open = V.map((_, i) => Math.max(...lowF.slice(Math.max(0, i - R5), i + R5 + 1)));
-    const cutN = V.map((x, i) => x - open[i] > .03 && [i - 3, i - 2, i - 1, i, i + 1, i + 2].some(k => k >= 0 && k < N && Math.abs(V[k + 1] - V[k]) > .025));
+    const cutN = V.map((x, i) => x - open[i] > .03 && V.slice(Math.max(0, i - 8), i).some(y => y < x - .03) && V.slice(i + 1, i + 9).some(y => y < x - .03) && [i - 3, i - 2, i - 1, i, i + 1, i + 2].some(k => k >= 0 && k < N && Math.abs(V[k + 1] - V[k]) > .025));
     for (let i = 0; i <= N; i++) if (cutN[i] || (cutN[i - 1] || cutN[i + 1])) o[i] = null;
-    if (o.filter(x => x === null).length > N * .4) return null;
+    // 갑자기 끊어지는 구간(그늘로 못 잡은 모서리 등)은 가장 긴 구간과 이어지는 것만 남긴다
+    const G = []; let cur = [];
+    for (let i = 0; i <= N; i++) { if (o[i] === null) continue; if (cur.length && Math.abs(o[i] - o[cur[cur.length - 1]]) > .026) { G.push(cur); cur = []; } cur.push(i); }
+    if (cur.length) G.push(cur);
+    const long = G.slice().sort((a, b) => b.length - a.length)[0]; if (!long) return null;
+    for (const g of G) if (g !== long) { const a = g[0] > long[0] ? Math.abs(o[g[0]] - o[long[long.length - 1]]) : Math.abs(o[g[g.length - 1]] - o[long[0]]); if (a > .026) for (const i of g) o[i] = null; }
+    if (o.filter(x => x === null).length > N * .5) return null;
     for (let i = 0; i <= N; i++) if (o[i] === null) { let a = i - 1, b = i; while (b <= N && o[b] === null) b++; o[i] = a < 0 ? o[b] : b > N ? o[a] : o[a] + (o[b] - o[a]) / (b - a); }
     const med = o.map((_, i) => { const t = o.slice(Math.max(0, i - 2), i + 3).sort((x, y) => x - y); return t[t.length >> 1]; });
     let sm = med;
@@ -677,6 +751,19 @@ try {
   wk.onmessage = e => { const j = wkWait.get(e.data.id); if (!j) return; wkWait.delete(e.data.id); e.data.err ? j.no(new Error(e.data.err)) : j.ok(e.data); };
   wk.onerror = wkFail;
 } catch (e) { wk = false; }
+// 실시간 책 찾기도 따로 돌려서 촬영 화면이 끊기지 않게 한다
+let dw = null, dwDone = null;
+try {
+  dw = new Worker(URL.createObjectURL(new Blob([[homo, segment, quadOk, detectPage, findGutter].map(String).join('\n') + '\nonmessage=e=>{const m=e.data;let r;try{r=detectPage(m.d,m.w,m.h);r={quad:r.quad,full:r.full,gut:r.gut,kind:r.kind,L:r.L}}catch(x){r={err:String(x)}}postMessage(r)}'], { type: 'text/javascript' })));
+  dw.onmessage = e => { const f = dwDone; dwDone = null; if (f) f(e.data); };
+  dw.onerror = () => { dw = false; const f = dwDone; dwDone = null; if (f) f({ err: 1 }); };
+} catch (e) { dw = false; }
+async function findLive(d, w, h) {
+  if (!dw || dwDone) return detectPage(d, w, h);
+  const r = await new Promise(ok => { dwDone = ok; dw.postMessage({ d, w, h }); });
+  if (r.err) throw new Error(r.err);
+  return r;
+}
 async function warpAndFilter(srcCanvas, quad, filter, rot, curve, finger) {
   const w = srcCanvas.width, h = srcCanvas.height, ctx = srcCanvas.getContext('2d', { willReadFrequently: true });
   const r = await new Promise((ok, no) => {
@@ -698,23 +785,71 @@ async function warpAndFilter(srcCanvas, quad, filter, rot, curve, finger) {
   outC.fg = r.fg;
   return outC;
 }
-// 찍은 사진 한 장을 크게 다시 살펴 모서리와 휨을 정확히 잡는다
-function inspect(c, near) {
-  const load = m => { const s = Math.min(1, m / Math.max(c.width, c.height)), w = Math.round(c.width * s), h = Math.round(c.height * s), t = mk(w, h), g = t.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, w, h); return [g.getImageData(0, 0, w, h).data, w, h]; };
-  const base = detectPage(...load(200)).quad || near;
-  if (!base) return { quad: null, curve: null };
-  const [px, w, h] = load(640);
-  for (const k of segment(px, w, h).cands) {
-    const q = k.q.map(p => [p[0] / w, p[1] / h]);
-    if (Math.max(...q.map((p, i) => Math.hypot(p[0] - base[i][0], p[1] - base[i][1]))) < .03) return { quad: q, curve: findCurve(k.mask, w, h, q) };
+// 찾은 사각형 바로 안쪽 색과 바로 바깥 색을 비교해 가장자리를 정밀하게 가른다
+function maskNear(px, w, h, quad) {
+  const n = w * h, map = homo(quad), M = new Uint8Array(n), F = new Float32Array(n * 3), inn = [], out = [], P = quad.map(p => [p[0] * w, p[1] * h]);
+  const H = (Math.hypot(P[0][0] - P[3][0], P[0][1] - P[3][1]) + Math.hypot(P[1][0] - P[2][0], P[1][1] - P[2][1])) / 2, W = (Math.hypot(P[0][0] - P[1][0], P[0][1] - P[1][1]) + Math.hypot(P[3][0] - P[2][0], P[3][1] - P[2][1])) / 2, band = .085;
+  for (let i = 0, k = 0; i < n; i++, k += 4) { const r = px[k], g = px[k + 1], b = px[k + 2], y = r * .3 + g * .59 + b * .11; F[i * 3] = y * .4; F[i * 3 + 1] = (r - y) / (y + 25) * 130; F[i * 3 + 2] = (b - y) / (y + 25) * 130; }
+  const D = new Float32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let d = 1e9; for (let i = 0; i < 4; i++) { const a = P[i], b = P[(i + 1) % 4], l = Math.hypot(b[0] - a[0], b[1] - a[1]); d = Math.min(d, ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / l / H); }
+    const i = y * w + x; D[i] = d; if ((x + y * 3) % 4 === 0) { if (d > .015 && d < band) inn.push(i); else if (d < -.03 && d > -.1) out.push(i); }
   }
+  if (inn.length < 60 || out.length < 60) return null;
+  const km = (ids, k) => { ids.sort((a, b) => F[a * 3] + F[a * 3 + 1] * 2 - F[b * 3] - F[b * 3 + 1] * 2); let C = []; for (let i = 0; i < k; i++) { const p = ids[(i + .5) / k * ids.length | 0] * 3; C.push([F[p], F[p + 1], F[p + 2]]); }
+    let S; for (let t = 0; t < 8; t++) { S = C.map(() => [0, 0, 0, 0]); for (const i of ids) { let b = 0, bd = 1e9; C.forEach((c, j) => { const d = (F[i * 3] - c[0]) ** 2 + (F[i * 3 + 1] - c[1]) ** 2 + (F[i * 3 + 2] - c[2]) ** 2; if (d < bd) { bd = d; b = j; } }); for (let q = 0; q < 3; q++) S[b][q] += F[i * 3 + q]; S[b][3]++; } C = S.map((s, i) => s[3] ? [s[0] / s[3], s[1] / s[3], s[2] / s[3]] : C[i]); }
+    return C.filter((_, i) => S[i][3] > ids.length * .06); };
+  const A = km(inn, 5), B0 = km(out, 5), B = B0.filter(b => Math.min(...A.map(a => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]))) > 5);
+  if (!B.length) return null;
+  const near = (i, C) => { let m = 1e9; for (const c of C) m = Math.min(m, (F[i * 3] - c[0]) ** 2 + (F[i * 3 + 1] - c[1]) ** 2 + (F[i * 3 + 2] - c[2]) ** 2); return m; };
+  for (let i = 0; i < n; i++) M[i] = D[i] > band ? 1 : D[i] < -band ? 0 : near(i, A) < near(i, B) ? 1 : 0;
+  // 잡티 정리: 5x5 다수결 두 번
+  let a = M; for (let t = 0; t < 2; t++) { const b = new Uint8Array(a); for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const i = y * w + x; if (Math.abs(D[i]) > band + .02) continue; let c = 0; for (let j = -2; j <= 2; j++) for (let k = -2; k <= 2; k++) c += a[i + j * w + k]; b[i] = c > 12 ? 1 : 0; } a = b; }
+  return a;
+}
+
+// 찍은 사진 한 장을 크게 다시 살펴 모서리와 휨을 정확히 잡는다
+function inspect(c, near, mode) {
+  const f = inspectOne(c, near), one = { pages: [{ quad: f.quad, curve: f.curve }] };
+  if (!f.quad || mode === 'one') return one;
+  const { quad, L, mask, w, h } = f, gut = findGutter(L, w, h, quad, mode === 'two');
+  if (!gut) return one;
+  const map = homo(quad), cut = side => {
+    // 접힌 선 바로 옆에서 책의 위·아래 끝을 찾는다
+    const end = bottom => {
+      const base = map(gut[bottom ? 1 : 0], bottom ? 1 : 0); if (!mask) return base;
+      const got = [];
+      for (const o of [.008, .016, .024]) for (let k = 0; k <= 120; k++) {
+        const t = -.14 + .28 * k / 120, v = bottom ? 1 - t : t, u = gut[0] + (gut[1] - gut[0]) * v + side * o, on = (u, v) => { const p = map(u, v), x = p[0] * w | 0, y = p[1] * h | 0; return x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x] > 0; };
+        if (on(u, v) && on(u, bottom ? v - .03 : v + .03)) { got.push(v); break; }
+      }
+      if (!got.length) return base;
+      const v = got.sort((a, b) => a - b)[got.length >> 1]; return map(gut[0] + (gut[1] - gut[0]) * v, v);
+    };
+    const t = end(false), b = end(true), q = side < 0 ? [quad[0], t, b, quad[3]] : [t, quad[1], quad[2], b];
+    return { quad: q.map(p => p.map(v => Math.min(1, Math.max(0, v)))), curve: mask ? findCurve(mask, w, h, q) : null };
+  };
+  return { pages: [cut(-1), cut(1)] };
+}
+function inspectOne(c, near) {
+  const load = m => { const s = Math.min(1, m / Math.max(c.width, c.height)), w = Math.round(c.width * s), h = Math.round(c.height * s), t = mk(w, h), g = t.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, w, h); return [g.getImageData(0, 0, w, h).data, w, h]; };
+  const d0 = detectPage(...load(200)), base = d0.quad || near, kind = d0.quad ? d0.kind : 'line';
+  if (!base) return { quad: null, curve: null };
+  const [px, w, h] = load(640), sg = segment(px, w, h), L0 = sg.L; let hitC = null, hd = .035;
+  for (const k of sg.cands) {
+    const q = k.q.map(p => [p[0] / w, p[1] / h]);
+    const d = Math.max(...q.map((p, i) => Math.hypot(p[0] - base[i][0], p[1] - base[i][1])));
+    if (d < hd) { hd = d; hitC = { quad: q, mask: k.mask }; }
+  }
+  const done = (q, alt) => { const m = maskNear(px, w, h, q) || alt; return { quad: q, curve: m ? findCurve(m, w, h, q) : null, mask: m, L: L0, w, h }; };
+  if (hitC && kind !== 'line') return done(hitC.quad, hitC.mask);
   // 변마다 경계가 가장 센 곳을 여러 점 찾아 직선을 다시 맞춘다
   const P = base.map(p => [p[0] * w, p[1] * h]), at = (x, y, c) => { x = Math.min(w - 1, Math.max(0, Math.round(x))); y = Math.min(h - 1, Math.max(0, Math.round(y))); return px[(y * w + x) * 4 + c]; };
   const L = P.map((a, i) => {
     const b = P[(i + 1) % 4], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy), nx = -dy / len, ny = dx / len, pt = [];
     for (let k = 0; k < 40; k++) {
       const f = .04 + .92 * k / 39, x = a[0] + dx * f, y = a[1] + dy * f; let bd = 0, bv = 14;
-      for (let d = -8; d <= 8; d++) { let v = 0; for (let c = 0; c < 3; c++) v = Math.max(v, Math.abs(at(x + nx * (d + 2), y + ny * (d + 2), c) - at(x + nx * (d - 2), y + ny * (d - 2), c))); v -= Math.abs(d); if (v > bv) { bv = v; bd = d; } }
+      for (let d = -11; d <= 11; d++) { let v = 0; for (let c = 0; c < 3; c++) v = Math.max(v, Math.abs(at(x + nx * (d + 2), y + ny * (d + 2), c) - at(x + nx * (d - 2), y + ny * (d - 2), c))); v -= Math.abs(d); if (v > bv) { bv = v; bd = d; } }
       if (bv > 14) pt.push([f, bd]);
     }
     let fit = [0, 0], bn = 0;
@@ -726,7 +861,7 @@ function inspect(c, near) {
     const A = L[(i + 3) % 4], B = L[i], x1 = A[2] - A[0], y1 = A[3] - A[1], x2 = B[2] - B[0], y2 = B[3] - B[1], d = x1 * y2 - y1 * x2;
     const t = ((B[0] - A[0]) * y2 - (B[1] - A[1]) * x2) / d; return [Math.min(1, Math.max(0, (A[0] + x1 * t) / w)), Math.min(1, Math.max(0, (A[1] + y1 * t) / h))];
   });
-  return { quad: q.every(p => isFinite(p[0] + p[1])) ? q : base, curve: null };
+  return done(q.every(p => isFinite(p[0] + p[1])) ? q : base, hitC && hitC.mask);
 }
 
 const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -907,24 +1042,38 @@ async function addShot(b, srcCanvas, quad, curve) {
   return Object.assign({ fg: outC.fg }, p);
 }
 
+// 한 번 찍은 것을 한 쪽 또는 좌우 두 쪽으로 저장한다
+async function addPages(b, c, near) {
+  const ps = inspect(c, near, set.spread).pages, out = [];
+  if (ps.length === 1) return [await addShot(b, c, ps[0].quad || near || null, ps[0].curve)];
+  for (const p of ps) {
+    // 각 쪽 주변만 잘라 원본으로 남긴다
+    const X = p.quad.map(q => q[0]), Y = p.quad.map(q => q[1]), m = .05;
+    const x0 = Math.max(0, Math.min(...X) - m), x1 = Math.min(1, Math.max(...X) + m), y0 = Math.max(0, Math.min(...Y) - m), y1 = Math.min(1, Math.max(...Y) + m);
+    const px = Math.round(x0 * c.width), py = Math.round(y0 * c.height), pw = Math.round((x1 - x0) * c.width), ph = Math.round((y1 - y0) * c.height), k = mk(pw, ph);
+    k.getContext('2d', { willReadFrequently: true }).drawImage(c, px, py, pw, ph, 0, 0, pw, ph);
+    out.push(await addShot(b, k, p.quad.map(q => [(q[0] * c.width - px) / pw, (q[1] * c.height - py) / ph]), p.curve));
+  }
+  return out;
+}
+
 const importFiles = async files => {
   files = [...files]; if (!files.length) return;
   const b = book || await newBook();
   await openBook(b);
   $('prog').hidden = false;
-  let one = null, n = 0;
+  let one = null, n = 0, two = false;
   for (let i = 0; i < files.length; i++) {
     $('progT').textContent = `사진 정리 중 ${i + 1}/${files.length}`;
     $('prog').querySelector('i').style.width = ((i + 1) / files.length * 100) + '%';
     try {
       const c = await loadPic(files[i]);
-      const f = inspect(c);
-      one = await addShot(b, c, f.quad || null, f.curve); n++;
+      const got = await addPages(b, c); n += got.length; one = got.length === 1 ? got[0] : null; if (!one) two = true;
     } catch (e) { toast('이 사진은 열 수 없어요: ' + files[i].name, 3000); }
   }
   $('prog').hidden = true;
   await drawPages();
-  if (n) toast(`${n}장을 추가했어요`);
+  if (n) toast(two ? `펼친 책을 나눠 ${n}쪽을 추가했어요` : `${n}장을 추가했어요`);
   if (one && files.length === 1) {
     await openPage(one.id); await openCrop();
     if (cr) $('cropT').textContent = one.quad ? '책을 찾았어요. 초록 테두리가 맞으면 적용을 누르세요.' : '네 모서리를 끌어서 책에 맞추세요.';
@@ -1045,7 +1194,7 @@ $('cok').onclick = () => { const q = cr.q, same = page.quad && !cr.moved; $('cro
 /* ---------- 카메라 (호환성 강화 & 초고속 인식) ---------- */
 let stream = null, camBook = null, loopT = 0, cd = 0, hasTorch = false, torchOn = false, shots = 0;
 const detC = mk(1, 1), detCtx = detC.getContext('2d', { willReadFrequently: true });
-const fresh = () => ({ quad: null, draw: null, prev: null, shotL: null, full: false, armed: true, busy: false, hold: 0, ring: 0, miss: 0, at: 0 });
+const fresh = () => ({ quad: null, draw: null, prev: null, shotL: null, full: false, armed: true, busy: false, hold: 0, ring: 0, miss: 0, at: 0, gut: null, gmiss: 0, wide: 0 });
 const st = fresh();
 
 function resizeOv() {
@@ -1064,7 +1213,7 @@ async function openCam(b) {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no_media');
     // 1순위: 후면 고해상도 유연 요청 / 2순위: 기본 후면 / 3순위: 일반 카메라
     const tries = [
-      { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } } },
+      { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 }, frameRate: { ideal: 30 } } },
       { audio: false, video: { facingMode: 'environment' } },
       { audio: false, video: true }
     ];
@@ -1095,7 +1244,7 @@ async function openCam(b) {
   zcap = cap.zoom && cap.zoom.max > cap.zoom.min ? { min: cap.zoom.min, max: cap.zoom.max, unit: cap.zoom.min >= 50 ? 100 : 1 } : null;
   Object.assign(st, fresh());
   // 카메라 자체 확대가 없으면 화면을 잘라 쓰므로 해상도를 더 높여 선명함을 지킨다
-  if (!zcap && set.zoom > 1 && cap.width && cap.width.max > vid.videoWidth) await tr.applyConstraints({ width: { ideal: 3840 }, height: { ideal: 2160 } }).catch(() => {});
+  if (!zcap && set.zoom > 1 && cap.width && cap.width.max > vid.videoWidth) await tr.applyConstraints({ width: { ideal: 3840 }, height: { ideal: 2880 } }).catch(() => {});
   if (!stream) return;
   setDz(1); setZoom(set.zoom);
   resizeOv();
@@ -1160,6 +1309,7 @@ function camUi() {
       const T = [0, 3, 5]; set.timer = T[(T.indexOf(set.timer) + 1) % T.length];
     }],
     ['auto', set.auto ? '자동 켬' : '자동 끔', set.auto, () => { set.auto = !set.auto; st.hold = 0; }],
+    ['duo', { auto: '쪽 자동', two: '두 쪽', one: '한 장' }[set.spread], set.spread !== 'one', () => { const T = ['auto', 'two', 'one']; set.spread = T[(T.indexOf(set.spread) + 1) % 3]; st.gut = null; toast({ auto: '펼친 책이면 알아서 나눠요', two: '항상 좌우 두 쪽으로 나눠요', one: '나누지 않고 한 장으로 저장해요' }[set.spread]); }],
     ['img', '갤러리', null, async () => { await closeCam(); $('file').click(); }]
   ];
   $('copts').innerHTML = B.map((b, i) => `<button data-i="${i}" ${b[2] === null ? '' : `aria-pressed="${b[2]}"`} ${i === 0 && !hasTorch ? 'disabled' : ''}>${ico(b[0])}<span>${b[1]}</span></button>`).join('');
@@ -1195,9 +1345,10 @@ const ZOOMS = [1, 1.2, 1.5, 2, 3];
 let dz = 1, zcap = null, zbusy = false, zwant = 0;
 // 화면에 보이는 부분 = 실제로 찍히는 부분
 function viewBox() {
-  const v = $('vid'), r = $('stage'), cw = r.clientWidth || 1, ch = r.clientHeight || 1, s = Math.max(cw / v.videoWidth, ch / v.videoHeight) * dz;
-  const w = cw / s, h = ch / s;
-  return { x: (v.videoWidth - w) / 2, y: (v.videoHeight - h) / 2, w, h };
+  const v = $('vid'), r = $('stage'), cw = r.clientWidth || 1, ch = r.clientHeight || 1, s = Math.min(cw / v.videoWidth, ch / v.videoHeight) * dz;
+  const w = Math.min(v.videoWidth, cw / s), h = Math.min(v.videoHeight, ch / s);
+  // fx~fh: 화면에서 영상이 차지하는 자리(비율)
+  return { x: (v.videoWidth - w) / 2, y: (v.videoHeight - h) / 2, w, h, fx: (1 - w * s / cw) / 2, fy: (1 - h * s / ch) / 2, fw: w * s / cw, fh: h * s / ch };
 }
 function setDz(k) { dz = k; $('vid').style.transform = k > 1 ? `scale(${k})` : ''; }
 function zoomUi() {
@@ -1232,19 +1383,21 @@ $('stage').addEventListener('touchmove', e => { if (pinch && e.touches.length ==
 $('stage').addEventListener('touchend', e => { if (pinch && e.touches.length < 2) { pinch = null; saveSet(); } });
 
 /* ---------- 실시간 감지 ---------- */
-function tick() {
+async function tick() {
   if (!stream) return;
-  try { look(); } catch (e) { $('hint').textContent = '인식 오류: ' + e.message; }
-  loopT = setTimeout(tick, 45);
+  const mine = stream;
+  try { await look(); } catch (e) { $('hint').textContent = '인식 오류: ' + e.message; }
+  if (stream === mine) loopT = setTimeout(tick, 25);
 }
-function look() {
+async function look() {
   const v = $('vid'), now = performance.now(), dt = Math.min(300, now - (st.at || now)); st.at = now;
   if (v.videoWidth > 0 && !st.busy) {
     const b = viewBox(), k = 160 / Math.max(b.w, b.h), w = Math.max(40, Math.round(b.w * k)), h = Math.max(40, Math.round(b.h * k));
     if (detC.width !== w || detC.height !== h) { detC.width = w; detC.height = h; st.prev = null; }
     detCtx.imageSmoothingQuality = 'high';
     detCtx.drawImage(v, b.x, b.y, b.w, b.h, 0, 0, w, h);
-    const r = detectPage(detCtx.getImageData(0, 0, w, h).data, w, h);
+    const src = stream, r = await findLive(detCtx.getImageData(0, 0, w, h).data, w, h);
+    if (stream !== src || st.busy) return;
     // 4칸씩 묶은 평균끼리 비교해서 글자의 미세한 떨림은 무시하고 큰 움직임만 본다
     const bw = w >> 2, bh = h >> 2, now4 = new Float32Array(bw * bh);
     for (let y = 0; y < bh * 4; y++) for (let x = 0; x < bw * 4; x++) now4[(y >> 2) * bw + (x >> 2)] += r.L[y * w + x] / 16;
@@ -1259,6 +1412,13 @@ function look() {
       const e = jump > .06 ? 1 : .6;
       st.quad = st.quad ? r.quad.map((p, i) => [st.quad[i][0] + (p[0] - st.quad[i][0]) * e, st.quad[i][1] + (p[1] - st.quad[i][1]) * e]) : r.quad;
     } else if (++st.miss > 3) st.quad = null;   // 한두 번 놓쳐도 테두리가 깜빡이지 않게
+    // 펼친 책이면 가운데 선도 보여 준다
+    const gut = set.spread === 'one' ? null : r.gut || (set.spread === 'two' && r.quad ? [.5, .5] : null);
+    if (gut) { st.gut = st.gut ? st.gut.map((g, i) => g + (gut[i] - g) * .4) : gut; st.gmiss = 0; } else if (++st.gmiss > 4) st.gut = null;
+    // 펼친 책이 화면보다 넓으면 스스로 1배로 물러난다
+    const cutoff = r.quad && set.zoom > 1 && set.spread !== 'one' && r.gut && Math.min(r.quad[0][0], r.quad[3][0]) < .012 && Math.max(r.quad[1][0], r.quad[2][0]) > .988;
+    st.wide = cutoff ? st.wide + 1 : 0;
+    if (st.wide > 5) { st.wide = 0; setZoom(1); toast('펼친 책이 다 보이게 1배로 바꿨어요'); return; }
     st.full = !st.quad && r.full;
     const seen = st.quad || st.full, steady = move < 4 && jump < .03;
     const go = set.auto && seen && st.armed && !cd;
@@ -1267,7 +1427,7 @@ function look() {
     if (!seen) msg = '초록 테두리 안에 책을 맞춰 주세요';
     else if (!set.auto) msg = st.full ? '화면에 꽉 찼어요. 보이는 대로 찍혀요' : '책을 찾았어요. 빨간 버튼을 누르세요';
     else if (!st.armed) msg = '찍었어요. 다음 쪽으로 넘겨 주세요';
-    else msg = steady ? '그대로 계세요… 자동 촬영 중' : '조금만 가만히 들고 계세요';
+    else msg = steady ? (st.gut ? '펼친 책이에요. 두 쪽으로 나눠 찍어요' : '그대로 계세요… 자동 촬영 중') : '조금만 가만히 들고 계세요';
     if ($('hint').textContent !== msg) $('hint').textContent = msg;
     if (st.hold >= 1) { st.hold = 0; snap(); }
   }
@@ -1289,10 +1449,11 @@ function drawOv() {
   }
   st.draw = st.draw ? st.draw.map((p, i) => [p[0] + (T[i][0] - p[0]) * .35, p[1] + (T[i][1] - p[1]) * .35]) : T.map(p => p.slice());
   st.ring += (st.hold - st.ring) * .3;
-  const P = st.draw.map(p => [p[0] * c.width, p[1] * c.height]), dp = Math.min(2, devicePixelRatio || 1);
+  const vb = viewBox(), at = p => [(vb.fx + p[0] * vb.fw) * c.width, (vb.fy + p[1] * vb.fh) * c.height], P = st.draw.map(at), dp = Math.min(2, devicePixelRatio || 1);
   g.beginPath(); P.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath();
   g.fillStyle = '#12b8b01f'; g.fill();
   g.lineJoin = 'round'; g.lineWidth = 4 * dp; g.strokeStyle = '#1fbfb4'; g.stroke();
+  if (st.quad && st.gut) { const m = homo(st.draw); g.beginPath(); g.moveTo(...at(m(st.gut[0], 0))); g.lineTo(...at(m(st.gut[1], 1))); g.lineWidth = 3 * dp; g.stroke(); }
   if (st.ring > .02) {
     const len = P.reduce((s, p, i) => s + Math.hypot(p[0] - P[(i + 1) % 4][0], p[1] - P[(i + 1) % 4][1]), 0);
     g.setLineDash([len * st.ring, len]); g.lineWidth = 7 * dp; g.strokeStyle = '#1490ff'; g.stroke(); g.setLineDash([]);
@@ -1333,13 +1494,13 @@ async function snap() {
     const to = camBook, near = st.quad && st.quad.map(p => p.slice());
     // 저장은 뒤에서 차례로 처리하고 카메라는 바로 다음 장을 준비한다
     jobs = jobs.then(async () => {
-      const f = inspect(best, near), p = await addShot(to, best, f.quad || near, f.curve);
-      shots++;
+      const got = await addPages(to, best, near), p = got[got.length - 1], wiped = got.some(x => x.fg);
+      shots += got.length;
       const imgU = URL.createObjectURL(p.thumb);
       $('last').innerHTML = `<img alt=""><span class="tag">${shots}</span>`;
       $('last').firstChild.onload = () => URL.revokeObjectURL(imgU);
       $('last').firstChild.src = imgU;
-      toast(`촬영 완료 (${shots}장)${p.fg ? ' · 손가락 지움' : ''}`, 1400);
+      toast(`${got.length > 1 ? '좌우 두 쪽 저장' : '촬영 완료'} (${shots}쪽)${wiped ? ' · 손가락 지움' : ''}`, 1400);
     }).catch(e => toast('촬영 저장 실패: ' + e.message, 3000));
   } catch (e) { toast('촬영 실패: ' + e.message, 3000); }
   finally { st.busy = false; }
